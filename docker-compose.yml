@@ -1,0 +1,58 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: matrix_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - app_network
+
+  backend1:
+    build: ./backend
+    container_name: backend_node_1
+    restart: on-failure  #
+    environment:
+      DATABASE_URL: postgresql://user:password@db/matrix_db
+      INSTANCE_ID: "Server 1"
+    depends_on:
+      - db
+    networks:
+      - app_network
+
+  backend2:
+    build: ./backend
+    container_name: backend_node_2
+    restart: on-failure  #
+    environment:
+      DATABASE_URL: postgresql://user:password@db/matrix_db
+      INSTANCE_ID: "Server 2"
+    depends_on:
+      - db
+    networks:
+      - app_network
+
+  nginx:
+    image: nginx:latest
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - ./frontend:/usr/share/nginx/html:ro
+    depends_on:
+      - backend1
+      - backend2
+    networks:
+      - app_network
+
+volumes:
+  postgres_data:
+
+networks:
+  app_network:

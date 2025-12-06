@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <title>Matrix Load Balancer</title>
+    <style>
+        body { font-family: sans-serif; max-width: 800px; margin: auto; padding: 20px; }
+        .box { border: 1px solid #ccc; padding: 15px; margin-bottom: 10px; border-radius: 5px; }
+        .hidden { display: none; }
+        input, button { padding: 8px; margin: 5px 0; }
+    </style>
+</head>
+<body>
+    <h1>Розподілене множення матриць</h1>
+    
+    <div id="authSection" class="box">
+        <h3>Вхід / Реєстрація</h3>
+        <input type="text" id="username" placeholder="Логін">
+        <input type="password" id="password" placeholder="Пароль">
+        <button onclick="auth('register')">Реєстрація</button>
+        <button onclick="auth('login')">Вхід</button>
+    </div>
+
+    <div id="appSection" class="box hidden">
+        <h3>Генерація навантаження</h3>
+        <p>Введіть розмір матриці (N x N). <br>Максимум 3000 (обережно, це сильно навантажить CPU!).</p>
+        
+        <input type="number" id="matrixSize" placeholder="Розмір (напр. 500)" min="2" max="3000" value="500">
+        <button onclick="calculate()">Запустити обчислення</button>
+
+        <h3>Історія та Статус</h3>
+        <button onclick="loadHistory()">Оновити список</button>
+        <div id="historyList"></div>
+    </div>
+
+    <script>
+        // Використовуємо var або window для уникнення помилок redeclaration у IDE при гарячій заміні
+        var currentUserId = localStorage.getItem('userId');
+
+        if(currentUserId) {
+            document.getElementById('authSection').classList.add('hidden');
+            document.getElementById('appSection').classList.remove('hidden');
+            loadHistory();
+        }
+
+        async function auth(type) {
+            const u = document.getElementById('username').value;
+            const p = document.getElementById('password').value;
+            try {
+                const res = await fetch(`/api/${type}`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({username: u, password: p})
+                });
+                const data = await res.json();
+                
+                if(res.ok && type === 'login' && data.token) {
+                    currentUserId = data.token;
+                    localStorage.setItem('userId', currentUserId);
+                    document.getElementById('authSection').classList.add('hidden');
+                    document.getElementById('appSection').classList.remove('hidden');
+                    loadHistory();
+                } else if (res.ok && type === 'register') {
+                    alert("Успішно зареєстровано! Тепер увійдіть.");
+                } else {
+                    alert("Помилка: " + (data.detail || JSON.stringify(data)));
+                }
+            } catch (e) {
+                alert("Помилка з'єднання: " + e);
+            }
+        }
+
+        async function calculate() {
+            const sizeInput = document.getElementById('matrixSize').value;
+            const size = parseInt(sizeInput);
+            
+            if (isNaN(size) || size < 2) return alert("Введіть коректний розмір");
+            if (size > 3000) return alert("Максимальний розмір 3000!");
+
+            // Відправляємо тільки розмір, сервер сам згенерує дані
+            try {
+                const res = await fetch(`/api/tasks?user_id=${currentUserId}`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({size: size})
+                });
+                
+                if (res.ok) {
+                    loadHistory();
+                } else {
+                    const err = await res.json();
+                    alert("Помилка: " + err.detail);
+                }
+            } catch(e) {
+                alert("Помилка відправки запиту");
+            }
+        }
+
+        async function loadHistory() {
+            if (!currentUserId) return;
+            try {
+                const res = await fetch(`/api/tasks?user_id=${currentUserId}`);
+                const tasks = await res.json();
+                const list = document.getElementById('historyList');
+                list.innerHTML = tasks.map(t => `
+                    <div class="box" style="background: #f9f9f9; font-size: 0.9em;">
+                        <b>ID: ${t.id}</b> [${t.status}] <br>
+                        Server: ${t.processed_by || '...'} <br>
+                        Info: ${t.matrix_a || 'Matrix'} <br> 
+                        Result: ${JSON.stringify(t.result).substring(0, 100) + '...'} <br>
+                        Created: ${new Date(t.created_at).toLocaleTimeString()}
+                        ${(t.status === 'PROCESSING' || t.status === 'PENDING') ? 
+                        `<button onclick="cancelTask(${t.id})">Скасувати</button>` : ''}
+                    </div>
+                `).join('');
+            } catch(e) {
+                console.error(e);
+            }
+        }
+
+        async function cancelTask(id) {
+            await fetch(`/api/tasks/${id}/cancel?user_id=${currentUserId}`, { method: 'PUT' });
+            loadHistory();
+        }
+    </script>
+</body>
+</html>
